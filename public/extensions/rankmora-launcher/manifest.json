@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Orbyt Rush Tool Launcher",
-  "version": "1.5.0",
-  "description": "Opens Orbyt Rush tools on their real domain with your authorized session.",
+  "name": "Orbyt Rush Tool Launcher & Ahrefs Bar",
+  "version": "1.6.0",
+  "description": "Opens Orbyt Rush tools with your authorized session and includes the Orbyt Rush Ahrefs SEO Bar.",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
@@ -125,6 +125,13 @@
       "css": ["shield.css"],
       "run_at": "document_start",
       "all_frames": true
+    },
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "js": ["ahrefs-bar.js"],
+      "css": ["ahrefs-bar.css"],
+      "run_at": "document_idle",
+      "all_frames": false
     }
   ],
   "action": {

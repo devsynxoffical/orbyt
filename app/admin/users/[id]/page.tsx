@@ -8,22 +8,25 @@ import { ToolAssignModal } from "@/components/admin/ToolAssignModal";
 import { UserStatusToggle } from "@/components/admin/UserStatusToggle";
 import { SubscriptionAssignPanel } from "@/components/admin/SubscriptionAssignPanel";
 import { LoginHistoryPanel } from "@/components/admin/LoginHistoryPanel";
+import { UserCreditsPanel } from "@/components/admin/UserCreditsPanel";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatCard } from "@/components/ui/StatCard";
 import {
   countDistinctLoginIps,
   getUserLoginEvents,
 } from "@/lib/auth/login-audit";
+import { getUserCreditSummary } from "@/lib/data/credits";
 
 type PageProps = { params: { id: string } };
 
 export default async function AdminUserDetailPage({ params }: PageProps) {
-  const [user, allTools, plans, loginEvents, distinctIps] = await Promise.all([
+  const [user, allTools, plans, loginEvents, distinctIps, credits] = await Promise.all([
     getUserById(params.id),
     getAllTools(),
     getAllPlans(),
     getUserLoginEvents(params.id, 50),
     countDistinctLoginIps(params.id),
+    getUserCreditSummary(params.id, 15),
   ]);
 
   if (!user) notFound();
@@ -109,6 +112,16 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
           </div>
         </div>
       </div>
+
+      <UserCreditsPanel
+        userId={user.id}
+        ahrefsCredits={credits.ahrefsCredits}
+        creditBalance={credits.creditBalance}
+        ahrefsDailyLimit={credits.ahrefsDailyLimit}
+        usedTodayAhrefs={credits.usedTodayAhrefs}
+        usedTodayGeneral={credits.usedTodayGeneral}
+        recentTransactions={credits.recentTransactions}
+      />
 
       <LoginHistoryPanel events={loginEvents} distinctIps={distinctIps} />
     </DashboardShell>

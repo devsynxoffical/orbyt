@@ -5,8 +5,8 @@ export default function DashboardExtensionPage() {
   return (
     <DashboardShell
       variant="user"
-      pageTitle="Tool launcher extension"
-      pageSubtitle="Download once, then launch Canva and similar tools in one click"
+      pageTitle="Tool Launcher & Ahrefs SEO Bar"
+      pageSubtitle="Download once to launch tools in one click and unlock the Orbyt Rush Ahrefs Bar + Google SERP overlay"
     >
       <ExtensionInstallPanel />
     </DashboardShell>

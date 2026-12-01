@@ -179,6 +179,11 @@ export const userNavSections: DashboardNavSection[] = [
         icon: "card_membership",
       },
       {
+        href: "/dashboard/credits",
+        label: "Credits",
+        icon: "toll",
+      },
+      {
         href: "/dashboard/orders",
         label: "Orders",
         icon: "receipt_long",
@@ -226,6 +231,7 @@ export const adminNavSections: DashboardNavSection[] = [
     title: "Manage",
     items: [
       { href: "/admin/tools", label: "Tools", icon: "apps" },
+      { href: "/admin/credits", label: "Credits", icon: "toll" },
       { href: "/admin/payments", label: "Payments", icon: "payments" },
       { href: "/admin/plans", label: "Plans", icon: "card_membership" },
       { href: "/admin/settings", label: "Settings", icon: "settings" },

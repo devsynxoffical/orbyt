@@ -1,4 +1,6 @@
 const CLAIM_FALLBACK = "https://tools.orbytrush.com/api/tools/extension/claim";
+const AHREFS_BAR_METRICS_URL = "https://tools.orbytrush.com/api/tools/ahrefs-bar/metrics";
+const CREDITS_URL = "https://tools.orbytrush.com/api/credits";
 
 // Prevent tabs from navigating to settings, account, or logout endpoints to protect shared accounts
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
@@ -29,18 +31,69 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!message || message.type !== "LAUNCH") return false;
+  if (!message) return false;
 
-  handleLaunch(message)
-    .then((result) => sendResponse(result))
-    .catch((err) =>
-      sendResponse({
-        ok: false,
-        error: err instanceof Error ? err.message : "Launch failed",
+  if (message.type === "LAUNCH") {
+    handleLaunch(message)
+      .then((result) => sendResponse(result))
+      .catch((err) =>
+        sendResponse({
+          ok: false,
+          error: err instanceof Error ? err.message : "Launch failed",
+        })
+      );
+    return true;
+  }
+
+  if (message.type === "AHREFS_BAR_METRICS") {
+    fetch(AHREFS_BAR_METRICS_URL, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: message.url }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          sendResponse({
+            ok: false,
+            error: data.error || `HTTP ${res.status}`,
+            code: data.code || null,
+            credits: data.credits || null,
+            openInAhrefsUrl: data.openInAhrefsUrl || null,
+          });
+          return;
+        }
+        sendResponse(data);
       })
-    );
+      .catch(() =>
+        sendResponse({
+          ok: false,
+          error: "Could not reach tools.orbytrush.com",
+        })
+      );
+    return true;
+  }
 
-  return true;
+  if (message.type === "AHREFS_BAR_CREDITS") {
+    fetch(CREDITS_URL, {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const data = await res.json().catch(() => null);
+        sendResponse(data ? { ok: true, ...data } : { ok: false });
+      })
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  return false;
 });
 
 async function handleLaunch(message) {

@@ -16,7 +16,10 @@ import {
   ToolCategory,
   slugifyToolName,
 } from "@/lib/tools/catalog";
-import { getExtensionToolPreset } from "@/lib/tools/extension-presets";
+import {
+  getExtensionToolPreset,
+  isExtensionRequiredSlug,
+} from "@/lib/tools/extension-presets";
 import type { CatalogToolView } from "@/lib/data/tool-catalog";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -35,6 +38,10 @@ const toolSchema = z.object({
   launchUrl: z.string(),
   proxySubdomain: z.string(),
   launchMode: z.enum(["PROXY", "EXTENSION", "DIRECT"]),
+  creditsEnabled: z.boolean(),
+  creditCostPerAction: z.number().min(1, "Cost must be at least 1 credit"),
+  includedCredits: z.number().min(0, "Included credits must be zero or more"),
+  dailyCreditLimit: z.string(),
 });
 
 type ToolFormData = z.infer<typeof toolSchema>;
@@ -50,6 +57,10 @@ type Tool = {
   launchUrl: string | null;
   proxySubdomain?: string | null;
   launchMode?: "PROXY" | "EXTENSION" | "CLOUD" | "DIRECT";
+  creditsEnabled?: boolean;
+  creditCostPerAction?: number;
+  includedCredits?: number;
+  dailyCreditLimit?: number | null;
 };
 
 type Tab = "active" | "integrate" | "custom";
@@ -134,6 +145,10 @@ export function AdminToolsHub({ activeTools, catalog, availableCount }: AdminToo
       launchUrl: "",
       proxySubdomain: "",
       launchMode: "PROXY",
+      creditsEnabled: false,
+      creditCostPerAction: 1,
+      includedCredits: 0,
+      dailyCreditLimit: "",
     },
   });
 
@@ -186,6 +201,10 @@ export function AdminToolsHub({ activeTools, catalog, availableCount }: AdminToo
       launchUrl: "",
       proxySubdomain: "",
       launchMode: "PROXY",
+      creditsEnabled: false,
+      creditCostPerAction: 1,
+      includedCredits: 0,
+      dailyCreditLimit: "",
     });
     setShowCustomForm(true);
     setTab("custom");
@@ -194,6 +213,7 @@ export function AdminToolsHub({ activeTools, catalog, availableCount }: AdminToo
   const openEdit = (tool: Tool) => {
     setEditing(tool);
     const preset = getExtensionToolPreset(tool.slug);
+    const forcedExt = isExtensionRequiredSlug(tool.slug);
     reset({
       name: tool.name,
       slug: tool.slug,
@@ -203,7 +223,7 @@ export function AdminToolsHub({ activeTools, catalog, availableCount }: AdminToo
       accessDurationDays: tool.accessDurationDays,
       launchUrl: tool.launchUrl || preset?.launchUrl || "",
       proxySubdomain: tool.proxySubdomain ?? tool.slug,
-      launchMode: preset
+      launchMode: forcedExt
         ? tool.launchMode === "DIRECT"
           ? "DIRECT"
           : "EXTENSION"
@@ -212,13 +232,29 @@ export function AdminToolsHub({ activeTools, catalog, availableCount }: AdminToo
           : tool.launchMode === "DIRECT" || tool.launchMode === "EXTENSION"
             ? tool.launchMode
             : "PROXY",
+      creditsEnabled: tool.creditsEnabled ?? false,
+      creditCostPerAction: tool.creditCostPerAction ?? 1,
+      includedCredits: tool.includedCredits ?? 0,
+      dailyCreditLimit:
+        tool.dailyCreditLimit != null ? String(tool.dailyCreditLimit) : "",
     });
     setShowCustomForm(true);
     setTab("custom");
   };
 
   const onSubmitCustom = async (data: ToolFormData) => {
-    await saveTool({ id: editing?.id, ...data });
+    const parsedDailyLimit =
+      data.dailyCreditLimit.trim() === ""
+        ? null
+        : Number(data.dailyCreditLimit);
+    await saveTool({
+      id: editing?.id,
+      ...data,
+      dailyCreditLimit:
+        parsedDailyLimit != null && Number.isFinite(parsedDailyLimit)
+          ? parsedDailyLimit
+          : null,
+    });
     setShowCustomForm(false);
     setEditing(null);
     setTab("active");
@@ -708,9 +744,11 @@ export function AdminToolsHub({ activeTools, catalog, availableCount }: AdminToo
                 <p className="mt-1 text-xs text-neutral-400">
                   Becomes{" "}
                   <code className="rounded bg-neutral-100 px-1">
-                    subdomain.tools.yourdomain.com
-                  </code>
-                  . Defaults to the tool slug.
+                    subdomain.orbytrush.com
+                  </code>{" "}
+                  (e.g. <code className="rounded bg-neutral-100 px-1">ahr</code>{" "}
+                  for <code className="rounded bg-neutral-100 px-1">ahr.orbytrush.com</code>).
+                  Defaults to the tool slug.
                 </p>
               </div>
               <div>
@@ -721,16 +759,84 @@ export function AdminToolsHub({ activeTools, catalog, availableCount }: AdminToo
                   {...register("launchMode")}
                   className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20"
                 >
-                  <option value="PROXY">Proxy (SEO tools · works on mobile)</option>
+                  <option value="PROXY">Proxy subdomain (e.g. ahr.orbytrush.com · credits supported)</option>
                   <option value="EXTENSION">
-                    Browser extension (Canva · desktop Chrome only)
+                    Browser extension (Canva / ChatGPT · desktop Chrome only)
                   </option>
                   <option value="DIRECT">Direct link (no auto-login)</option>
                 </select>
                 <p className="mt-1 text-xs text-neutral-400">
-                  Extension tools require the Orbyt Rush Chrome launcher on desktop.
-                  They do not work on phone. See deploy/LAUNCH-MODES.md.
+                  Use Proxy mode for subdomain tools like ahr.orbytrush.com with automatic credit deduction and floating credits bar.
                 </p>
+              </div>
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-neutral-900">
+                      Credits &amp; Usage Limits
+                    </p>
+                    <p className="text-xs text-neutral-600">
+                      Deduct credits per lookup/report when launched via proxy (e.g. ahr.orbytrush.com).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setValue("launchMode", "PROXY");
+                      setValue("proxySubdomain", "ahr");
+                      setValue("creditsEnabled", true);
+                      setValue("creditCostPerAction", 1);
+                      setValue("includedCredits", 100);
+                      setValue("dailyCreditLimit", "50");
+                    }}
+                    className="rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                  >
+                    Preset: ahr.orbytrush.com
+                  </button>
+                </div>
+
+                <label className="flex items-center gap-2 text-sm font-medium text-neutral-800">
+                  <input type="checkbox" {...register("creditsEnabled")} />
+                  Enable credit deduction for this tool
+                </label>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-neutral-700">
+                      Cost per lookup/report
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      {...register("creditCostPerAction", { valueAsNumber: true })}
+                      className="w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-neutral-700">
+                      Included credits on buy
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      {...register("includedCredits", { valueAsNumber: true })}
+                      className="w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-neutral-700">
+                      Daily limit (blank = none)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="e.g. 50"
+                      {...register("dailyCreditLimit")}
+                      className="w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
               </div>
               <div className="flex gap-3 pt-2">
                 <button

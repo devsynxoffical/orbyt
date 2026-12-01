@@ -9,7 +9,11 @@ import { mockId, mockStore } from "@/lib/mock/store";
 import { isDemoAccountEmail } from "@/lib/demo-accounts";
 import { prisma } from "@/lib/prisma";
 import { getCatalogEntry, slugifyToolName } from "@/lib/tools/catalog";
-import { getExtensionToolPreset } from "@/lib/tools/extension-presets";
+import {
+  getExtensionToolPreset,
+  isExtensionRequiredSlug,
+} from "@/lib/tools/extension-presets";
+import { applyCreditDelta } from "@/lib/data/credits";
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
@@ -172,9 +176,32 @@ export async function activateSubscription(
     });
   }
 
+  if (plan.includedAhrefsCredits > 0) {
+    await applyCreditDelta({
+      userId,
+      pool: "AHREFS",
+      delta: plan.includedAhrefsCredits,
+      type: "PLAN_BONUS",
+      description: `Included Ahrefs credits for plan: ${plan.name}`,
+      metadata: { planId: plan.id },
+    });
+  }
+  if (plan.includedCredits > 0) {
+    await applyCreditDelta({
+      userId,
+      pool: "GENERAL",
+      delta: plan.includedCredits,
+      type: "PLAN_BONUS",
+      description: `Included general credits for plan: ${plan.name}`,
+      metadata: { planId: plan.id },
+    });
+  }
+
   revalidatePath(`/admin/users/${userId}`);
   revalidatePath("/admin/users");
+  revalidatePath("/admin/credits");
   revalidatePath("/dashboard");
+  revalidatePath("/dashboard/credits");
   revalidatePath("/dashboard/subscription");
   return { success: true };
 }
@@ -437,6 +464,8 @@ export async function savePlan(data: {
   description: string;
   pricePkr: number;
   durationDays: number;
+  includedCredits?: number;
+  includedAhrefsCredits?: number;
   active: boolean;
   toolIds: string[];
 }) {
@@ -477,6 +506,17 @@ export async function savePlan(data: {
         description: data.description || null,
         pricePkr: data.pricePkr,
         durationDays: data.durationDays,
+        ...(data.includedCredits != null
+          ? { includedCredits: Math.max(0, Math.floor(data.includedCredits)) }
+          : {}),
+        ...(data.includedAhrefsCredits != null
+          ? {
+              includedAhrefsCredits: Math.max(
+                0,
+                Math.floor(data.includedAhrefsCredits)
+              ),
+            }
+          : {}),
         active: data.active,
         tools: {
           create: data.toolIds.map((toolId) => ({ toolId })),
@@ -490,6 +530,11 @@ export async function savePlan(data: {
         description: data.description || null,
         pricePkr: data.pricePkr,
         durationDays: data.durationDays,
+        includedCredits: Math.max(0, Math.floor(data.includedCredits ?? 0)),
+        includedAhrefsCredits: Math.max(
+          0,
+          Math.floor(data.includedAhrefsCredits ?? 0)
+        ),
         active: data.active,
         tools: { create: data.toolIds.map((toolId) => ({ toolId })) },
       },
@@ -572,6 +617,10 @@ export async function saveTool(data: {
   launchUrl?: string;
   proxySubdomain?: string;
   launchMode?: "PROXY" | "EXTENSION" | "CLOUD" | "DIRECT";
+  creditsEnabled?: boolean;
+  creditCostPerAction?: number;
+  includedCredits?: number;
+  dailyCreditLimit?: number | null;
   active?: boolean;
 }) {
   await requireAdmin();
@@ -613,7 +662,7 @@ export async function saveTool(data: {
     }
   }
 
-  const launchMode = preset
+  const launchMode = isExtensionRequiredSlug(data.slug)
     ? data.launchMode === "DIRECT"
       ? "DIRECT"
       : "EXTENSION"
@@ -674,6 +723,28 @@ export async function saveTool(data: {
           : {}),
         ...(proxySubdomain !== undefined ? { proxySubdomain } : {}),
         ...(launchMode ? { launchMode } : {}),
+        ...(data.creditsEnabled != null
+          ? { creditsEnabled: data.creditsEnabled }
+          : {}),
+        ...(data.creditCostPerAction != null
+          ? {
+              creditCostPerAction: Math.max(
+                1,
+                Math.floor(data.creditCostPerAction)
+              ),
+            }
+          : {}),
+        ...(data.includedCredits != null
+          ? { includedCredits: Math.max(0, Math.floor(data.includedCredits)) }
+          : {}),
+        ...(data.dailyCreditLimit !== undefined
+          ? {
+              dailyCreditLimit:
+                data.dailyCreditLimit == null || Number.isNaN(data.dailyCreditLimit)
+                  ? null
+                  : Math.max(1, Math.floor(data.dailyCreditLimit)),
+            }
+          : {}),
         ...(data.active != null ? { active: data.active } : {}),
       },
     });
@@ -690,6 +761,13 @@ export async function saveTool(data: {
         allowedHosts: allowedHosts ?? [],
         proxySubdomain: proxySubdomain ?? null,
         launchMode: launchMode ?? "PROXY",
+        creditsEnabled: data.creditsEnabled ?? false,
+        creditCostPerAction: Math.max(1, Math.floor(data.creditCostPerAction ?? 1)),
+        includedCredits: Math.max(0, Math.floor(data.includedCredits ?? 0)),
+        dailyCreditLimit:
+          data.dailyCreditLimit == null || Number.isNaN(data.dailyCreditLimit)
+            ? null
+            : Math.max(1, Math.floor(data.dailyCreditLimit)),
         active: data.active ?? true,
       },
     });

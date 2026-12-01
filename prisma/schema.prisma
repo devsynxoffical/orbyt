@@ -24,16 +24,23 @@ model User {
   sessionVersion   Int                  @default(0)
   failedLoginCount Int                  @default(0)
   lockedAt         DateTime?
-  lastLoginAt      DateTime?
-  lastLoginIp      String?
-  createdAt        DateTime             @default(now())
-  subscriptions    Subscription[]
-  toolAccess       UserToolAccess[]
-  paymentOrders    PaymentOrder[]
-  toolRequests     ToolRequest[]
-  resetTokens      PasswordResetToken[]
-  supportThreads   SupportThread[]
-  loginEvents      LoginEvent[]
+  lastLoginAt        DateTime?
+  lastLoginIp        String?
+  /// General credits wallet (usable across any credit-enabled tool)
+  creditBalance      Int                  @default(0)
+  /// Dedicated Ahrefs credits balance (spent first on Ahrefs lookups)
+  ahrefsCredits      Int                  @default(0)
+  /// Optional per-user daily Ahrefs credit cap (null = use tool default)
+  ahrefsDailyLimit   Int?
+  createdAt          DateTime             @default(now())
+  subscriptions      Subscription[]
+  toolAccess         UserToolAccess[]
+  paymentOrders      PaymentOrder[]
+  toolRequests       ToolRequest[]
+  resetTokens        PasswordResetToken[]
+  supportThreads     SupportThread[]
+  loginEvents        LoginEvent[]
+  creditTransactions CreditTransaction[]
 }
 
 /// Audit log of sign-ins (success/fail) for admin + suspicious-activity emails
@@ -162,14 +169,23 @@ model Tool {
   /// Optional override for tool subdomain (defaults to slug)
   proxySubdomain     String?
   /// How users launch this tool
-  launchMode         ToolLaunchMode   @default(PROXY)
-  active             Boolean          @default(true)
+  launchMode         ToolLaunchMode      @default(PROXY)
+  /// Whether usage through the proxy deducts user credits
+  creditsEnabled     Boolean             @default(false)
+  /// Credits deducted per search/report/lookup action
+  creditCostPerAction Int                @default(1)
+  /// Credits automatically granted when purchased individually
+  includedCredits    Int                 @default(0)
+  /// Default daily credit limit per user for this tool (null = no daily cap)
+  dailyCreditLimit   Int?
+  active             Boolean             @default(true)
   planTools          PlanTool[]
   userAccess         UserToolAccess[]
   paymentOrders      PaymentOrder[]
   accounts           ToolAccount[]
   launchLogs         ToolLaunchLog[]
   proxySessions      ProxySession[]
+  creditTransactions CreditTransaction[]
 }
 
 model ToolAccount {
@@ -241,14 +257,18 @@ model ToolLaunchLog {
 }
 
 model Plan {
-  id            String         @id @default(cuid())
-  name          String
-  description   String?
-  pricePkr      Int            @default(0)
-  durationDays  Int            @default(30)
-  active        Boolean        @default(true)
-  tools         PlanTool[]
-  subscriptions Subscription[]
+  id                    String         @id @default(cuid())
+  name                  String
+  description           String?
+  pricePkr              Int            @default(0)
+  durationDays          Int            @default(30)
+  /// General credits granted when subscribing to this plan
+  includedCredits       Int            @default(0)
+  /// Dedicated Ahrefs credits granted when subscribing to this plan
+  includedAhrefsCredits Int            @default(0)
+  active                Boolean        @default(true)
+  tools                 PlanTool[]
+  subscriptions         Subscription[]
 }
 
 model PlanTool {
@@ -358,4 +378,38 @@ model SupportMessage {
   createdAt  DateTime      @default(now())
 
   @@index([threadId, createdAt])
+}
+
+enum CreditPool {
+  AHREFS
+  GENERAL
+}
+
+enum CreditTransactionType {
+  GRANT
+  PURCHASE
+  PLAN_BONUS
+  DEDUCT
+  REFUND
+  RESET
+}
+
+model CreditTransaction {
+  id           String                @id @default(cuid())
+  userId       String
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  toolId       String?
+  tool         Tool?                 @relation(fields: [toolId], references: [id], onDelete: SetNull)
+  pool         CreditPool            @default(AHREFS)
+  type         CreditTransactionType
+  /// Positive for credit additions, negative for deductions
+  amount       Int
+  balanceAfter Int
+  description  String?
+  metadata     Json?
+  createdAt    DateTime              @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, pool, createdAt])
+  @@index([toolId, createdAt])
 }

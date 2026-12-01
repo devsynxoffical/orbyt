@@ -38,6 +38,11 @@ import {
   hostsFromLaunchUrl,
 } from "./url-allowlist.js";
 import { probeCookieSession } from "./health.js";
+import {
+  classifyBillableAction,
+  consumeToolCredit,
+  getLiveCreditStatus,
+} from "./credits.js";
 
 // Railway injects PORT; VPS/PM2 uses SESSION_SERVICE_PORT (default 4000).
 const PORT = Number(
@@ -46,6 +51,11 @@ const PORT = Number(
 const API_KEY = process.env.SESSION_SERVICE_API_KEY ?? "";
 const PUBLIC_URL = (
   process.env.SESSION_SERVICE_PUBLIC_URL ?? `http://localhost:${PORT}`
+).replace(/\/$/, "");
+const APP_DASHBOARD_URL = (
+  process.env.APP_PUBLIC_URL ??
+  process.env.NEXT_PUBLIC_APP_URL ??
+  "https://tools.orbytrush.com"
 ).replace(/\/$/, "");
 const TOOLS_BASE_DOMAIN = (
   process.env.SESSION_TOOLS_BASE_DOMAIN ?? ""
@@ -128,6 +138,10 @@ async function loadRuntimeSession(
         // proxy request after /go does not immediately re-validate/fail.
         lastAccessCheckAt:
           row.lastAccessCheckAt?.getTime() ?? row.createdAt.getTime(),
+        creditsEnabled: Boolean(tool?.creditsEnabled),
+        creditCostPerAction: tool?.creditCostPerAction ?? 1,
+        dailyCreditLimit: tool?.dailyCreditLimit ?? null,
+        dashboardUrl: APP_DASHBOARD_URL,
       };
   cacheProxySession(session);
   return session;
@@ -176,6 +190,26 @@ async function main() {
   await fastify.register(cookie);
 
   fastify.get("/health", async () => ({ ok: true, service: "session-service" }));
+
+  fastify.get("/__orbyt/credits", async (request, reply) => {
+    const session = await loadRuntimeSession(
+      (request.cookies as { gb_proxy?: string }).gb_proxy
+    );
+    if (!session) {
+      return reply.code(401).send({ error: "Session expired" });
+    }
+    const status = await getLiveCreditStatus(session.userId, {
+      id: session.toolId,
+      slug: session.toolSlug,
+      creditsEnabled: session.creditsEnabled,
+      creditCostPerAction: session.creditCostPerAction,
+      dailyCreditLimit: session.dailyCreditLimit,
+    });
+    return reply.send({
+      ...status,
+      dashboardUrl: `${APP_DASHBOARD_URL}/dashboard/credits`,
+    });
+  });
 
   fastify.post<{
     Body: { userId: string; toolSlug: string; userEmail?: string };
@@ -508,6 +542,10 @@ async function main() {
         allowedHosts,
         expiresAt: expiresAt.getTime(),
         lastAccessCheckAt: Date.now(),
+        creditsEnabled: Boolean(tool.creditsEnabled),
+        creditCostPerAction: tool.creditCostPerAction ?? 1,
+        dailyCreditLimit: tool.dailyCreditLimit ?? null,
+        dashboardUrl: APP_DASHBOARD_URL,
       });
 
       reply.setCookie("gb_proxy", sessionId, {
@@ -529,6 +567,76 @@ async function main() {
       return reply.redirect(onToolHost ? "/" : `/proxy/${tool.slug}/`);
     }
   );
+
+  async function enforceCreditsIfNeeded(
+    request: import("fastify").FastifyRequest,
+    reply: import("fastify").FastifyReply,
+    session: ProxySession,
+    targetPath: string
+  ): Promise<boolean> {
+    if (!session.creditsEnabled) return true;
+
+    const rawUrl = request.raw.url ?? targetPath;
+    const qIdx = rawUrl.indexOf("?");
+    const rawQuery = qIdx >= 0 ? rawUrl.slice(qIdx) : "";
+    const action = classifyBillableAction(
+      session.toolSlug,
+      request.method,
+      targetPath,
+      rawQuery
+    );
+    if (!action.billable) return true;
+
+    const charge = await consumeToolCredit({
+      userId: session.userId,
+      tool: {
+        id: session.toolId,
+        slug: session.toolSlug,
+        creditsEnabled: session.creditsEnabled,
+        creditCostPerAction: session.creditCostPerAction,
+        dailyCreditLimit: session.dailyCreditLimit,
+      },
+      dedupKey: action.dedupKey || targetPath,
+      description: action.description || `${session.toolSlug} lookup`,
+      requestPath: targetPath,
+    });
+
+    if (charge.allowed) return true;
+
+    const accept = String(request.headers.accept ?? "").toLowerCase();
+    const isDaily = charge.reason === "DAILY_LIMIT_REACHED";
+    const title = isDaily
+      ? "Daily Credit Limit Reached"
+      : "Out of Credits";
+    const detail = isDaily
+      ? `You have used ${charge.usedToday} / ${charge.dailyLimit} daily credits. Your daily cap resets at 00:00 UTC.`
+      : `You have ${charge.totalAvailable} credits remaining, and this action requires ${charge.costPerAction} credit(s). Top up on Orbyt Rush to continue.`;
+
+    if (!accept.includes("text/html")) {
+      reply.code(402).send({
+        error: detail,
+        code: charge.reason,
+        creditsRemaining: charge.totalAvailable,
+        topUpUrl: `${APP_DASHBOARD_URL}/dashboard/credits`,
+      });
+      return false;
+    }
+
+    reply
+      .code(402)
+      .type("text/html")
+      .send(
+        `<!doctype html><html><head><meta charset="utf-8"><title>${title} | Orbyt Rush</title></head>` +
+          `<body style="margin:0;font-family:system-ui,-apple-system,sans-serif;background:#FAF9F5;color:#171717;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;">` +
+          `<div style="max-width:460px;background:#fff;border:1px solid #e5e5e5;border-radius:16px;padding:32px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,0.06);">` +
+          `<div style="display:inline-block;background:#FACC15;color:#171717;font-weight:800;font-size:12px;padding:4px 12px;border-radius:999px;margin-bottom:16px;">ORBYT RUSH CREDITS</div>` +
+          `<h1 style="margin:0 0 10px;font-size:22px;">${title}</h1>` +
+          `<p style="margin:0 0 24px;font-size:14px;color:#525252;line-height:1.5;">${detail}</p>` +
+          `<a href="${APP_DASHBOARD_URL}/dashboard/credits" style="display:inline-block;background:#171717;color:#fff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:10px;">Top Up Credits on Orbyt Rush</a>` +
+          `</div></body></html>`
+      );
+    return false;
+  }
 
   async function handleProxy(
     request: import("fastify").FastifyRequest<{
@@ -561,9 +669,12 @@ async function main() {
     const suffix = request.params["*"] ?? "";
     const targetPath = suffix ? `/${suffix}` : "/";
 
+    const creditOk = await enforceCreditsIfNeeded(request, reply, session, targetPath);
+    if (!creditOk) return;
+
     return new Promise<void>((resolve) => {
       reply.hijack();
-      proxyRequest(request.raw, reply.raw, session, targetPath);
+      proxyRequest(request.raw, reply.raw, session, targetPath, false);
       resolve();
     });
   }
@@ -671,9 +782,17 @@ async function main() {
           );
       }
 
+      const creditOk = await enforceCreditsIfNeeded(
+        request,
+        reply,
+        session,
+        targetPath
+      );
+      if (!creditOk) return;
+
       return new Promise<void>((resolve) => {
         reply.hijack();
-        proxyRequest(request.raw, reply.raw, session, targetPath);
+        proxyRequest(request.raw, reply.raw, session, targetPath, true);
         resolve();
       });
     }
@@ -696,9 +815,17 @@ async function main() {
         );
     }
 
+    const creditOk = await enforceCreditsIfNeeded(
+      request,
+      reply,
+      session,
+      targetPath
+    );
+    if (!creditOk) return;
+
     return new Promise<void>((resolve) => {
       reply.hijack();
-      proxyRequest(request.raw, reply.raw, session, targetPath);
+      proxyRequest(request.raw, reply.raw, session, targetPath, false);
       resolve();
     });
   });

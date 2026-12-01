@@ -11,6 +11,8 @@ const planSchema = z.object({
   description: z.string(),
   pricePkr: z.number().min(0, "Price must be positive"),
   durationDays: z.number().min(1, "Duration must be at least 1 day"),
+  includedCredits: z.number().min(0, "Credits must be zero or more"),
+  includedAhrefsCredits: z.number().min(0, "Ahrefs credits must be zero or more"),
   active: z.boolean(),
   toolIds: z.array(z.string()),
 });
@@ -26,6 +28,8 @@ type PlanEditorFormProps = {
     description: string | null;
     pricePkr: number;
     durationDays: number;
+    includedCredits?: number;
+    includedAhrefsCredits?: number;
     active: boolean;
     tools: { tool: { id: string } }[];
   };
@@ -49,6 +53,8 @@ export function PlanEditorForm({ plan, allTools }: PlanEditorFormProps) {
       description: plan?.description ?? "",
       pricePkr: plan?.pricePkr ?? 0,
       durationDays: plan?.durationDays ?? 30,
+      includedCredits: plan?.includedCredits ?? 0,
+      includedAhrefsCredits: plan?.includedAhrefsCredits ?? 0,
       active: plan?.active ?? true,
       toolIds: plan?.tools.map((t) => t.tool.id) ?? [],
     },
@@ -75,6 +81,8 @@ export function PlanEditorForm({ plan, allTools }: PlanEditorFormProps) {
       description: data.description,
       pricePkr: data.pricePkr,
       durationDays: data.durationDays,
+      includedCredits: data.includedCredits,
+      includedAhrefsCredits: data.includedAhrefsCredits,
       active: data.active,
       toolIds: data.toolIds,
     });
@@ -111,6 +119,28 @@ export function PlanEditorForm({ plan, allTools }: PlanEditorFormProps) {
             type="number"
             className="input-field"
             {...register("durationDays", { valueAsNumber: true })}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-sm font-medium">
+            Included Ahrefs Credits
+          </label>
+          <input
+            type="number"
+            min={0}
+            className="input-field"
+            {...register("includedAhrefsCredits", { valueAsNumber: true })}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-sm font-medium">
+            Included General Credits
+          </label>
+          <input
+            type="number"
+            min={0}
+            className="input-field"
+            {...register("includedCredits", { valueAsNumber: true })}
           />
         </div>
         <div className="flex items-end">

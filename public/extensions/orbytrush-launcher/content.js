@@ -1,6 +1,6 @@
 /* Orbyt Rush ↔ extension bridge on the dashboard origin. */
 const manifest = chrome.runtime.getManifest();
-const currentVersion = manifest.version || "1.5.0";
+const currentVersion = manifest.version || "1.6.0";
 
 window.addEventListener("message", (event) => {
   if (event.source !== window) return;

@@ -156,9 +156,25 @@ export async function approvePaymentOrder(orderId: string, adminNote?: string) {
     order.tool.accessDurationDays
   );
 
+  if (order.tool.includedCredits > 0) {
+    const { applyCreditDelta } = await import("@/lib/data/credits");
+    const isAhrefs = order.tool.slug.toLowerCase().includes("ahrefs");
+    await applyCreditDelta({
+      userId: order.userId,
+      pool: isAhrefs ? "AHREFS" : "GENERAL",
+      delta: order.tool.includedCredits,
+      type: "PURCHASE",
+      toolId: order.toolId,
+      description: `Included credits for ${order.tool.name}`,
+      metadata: { orderId: order.id },
+    });
+  }
+
   revalidatePath("/admin/payments");
+  revalidatePath("/admin/credits");
   revalidatePath(`/admin/users/${order.userId}`);
   revalidatePath("/dashboard");
+  revalidatePath("/dashboard/credits");
   revalidatePath("/dashboard/orders");
   return { success: true };
 }

@@ -22,8 +22,11 @@ const include = [
   "content.js",
   "shield.js",
   "shield.css",
+  "ahrefs-bar.js",
+  "ahrefs-bar.css",
   "rules.json",
   "popup.html",
+  "popup.js",
   "icons",
 ];
 

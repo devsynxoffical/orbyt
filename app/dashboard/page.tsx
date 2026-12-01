@@ -10,6 +10,7 @@ import {
   loadUserDashboardData,
   requireUserDashboardSession,
 } from "@/lib/data/dashboard-page";
+import { getUserCreditSummary } from "@/lib/data/credits";
 
 export default async function DashboardPage() {
   const { session, userId } = await requireUserDashboardSession();
@@ -18,9 +19,14 @@ export default async function DashboardPage() {
   let allTools: Awaited<ReturnType<typeof getAllTools>>;
   let toolAccess: Awaited<ReturnType<typeof getUserToolAccess>>;
   let stats: Awaited<ReturnType<typeof getUserDashboardStats>>;
+  let creditSummary: Awaited<ReturnType<typeof getUserCreditSummary>> | null =
+    null;
 
   try {
-    ({ allTools, toolAccess, stats } = await loadUserDashboardData(userId));
+    [{ allTools, toolAccess, stats }, creditSummary] = await Promise.all([
+      loadUserDashboardData(userId),
+      getUserCreditSummary(userId, 5).catch(() => null),
+    ]);
   } catch (err) {
     console.error("[dashboard] load failed", err);
     return (
@@ -108,6 +114,15 @@ export default async function DashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {creditSummary && (
+              <Link
+                href="/dashboard/credits"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 transition hover:bg-amber-100"
+              >
+                <MaterialIcon name="toll" className="text-base" />
+                Ahrefs Credits: {creditSummary.ahrefsCredits.toLocaleString()}
+              </Link>
+            )}
             <Link
               href="/dashboard/subscription"
               className="btn-primary !px-4 !py-2 text-xs"
